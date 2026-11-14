@@ -132,6 +132,24 @@ canvas.cv{width:100%;height:clamp(150px,27dvh,210px);display:block}
 .fin .tick{width:92px;height:92px;border-radius:50%;background:var(--acc);display:grid;place-items:center;margin-top:10vh}
 .fin .tick svg{width:44px;height:44px;stroke:var(--onacc);stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .fin h2{margin-top:26px}
+
+/* intervalos */
+.txt{padding:0 12px;min-height:44px;color:var(--acc);font-weight:700;font-size:13.5px;letter-spacing:.12em;text-transform:uppercase}
+.ivlist{margin:20px 0 0;border-top:1px solid var(--line)}
+.ivrow{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--line);min-height:60px}
+.ivrow b{display:block;font-size:18px;font-weight:600}
+.ivrow small{display:block;color:var(--mut);font-size:14px}
+.ivrow .c{display:flex;gap:14px;font-size:14px;font-weight:700;color:var(--dim);letter-spacing:.04em}
+.ivrow .c i{font-style:normal;min-width:26px;text-align:right}
+.ivrow .c i.d{color:var(--ok)}
+.dirsw{display:flex;gap:8px;margin-top:14px}
+.dirsw button{flex:1;min-height:44px;border-radius:999px;box-shadow:inset 0 0 0 2px var(--line);color:var(--mut);font-weight:600;font-size:15px}
+.dirsw button.on{box-shadow:inset 0 0 0 2px var(--acc);color:var(--acc)}
+.songs{margin:12px 0 0;padding:0;list-style:none}
+.songs li{font-size:15.5px;padding:7px 0;border-bottom:1px solid var(--line)}
+.songs li:before{content:"♪";color:var(--acc);margin-right:10px}
+.ivp canvas.cv{height:clamp(120px,19dvh,170px)}
+.ivp .mid{padding-top:1vh}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <div id="app" class="app"></div>
@@ -574,7 +592,7 @@ function mondayStart(){
 }
 function fresh(){ return { v:2, start:mondayStart(), startSet:false, days:{}, voice:true, lo:null, hi:null, takes:[], ts:Date.now() }; }
 function clean(o){
-  o.days=o.days||{}; o.takes=o.takes||[]; if(o.voice===undefined) o.voice=true;
+  o.days=o.days||{}; o.takes=o.takes||[]; o.iv=o.iv||{}; if(o.voice===undefined) o.voice=true;
   if(!o.startSet && !Object.values(o.days).some(d=>d&&(d.done||d.rest))) o.start=mondayStart();
   return o;
 }
@@ -974,7 +992,7 @@ function viewHome(){
   const before = idx<0;
   const kick = before ? "Tu año empieza el lunes" : `${wd} · semana ${day.w} de 52`;
   return `
-  <div class="top"><span class="mark">VOZ FURIOSA</span><button class="ico" data-a="menu" aria-label="Menú">${IC.dots}</button></div>
+  <div class="top"><span class="mark">VOZ FURIOSA</span><button class="txt" data-a="ivs">Intervalos</button><button class="ico" data-a="menu" aria-label="Menú">${IC.dots}</button></div>
   <section class="hero">
     <div class="kick">${esc(kick)}</div>
     <h1>${esc(day.title)}</h1>
@@ -1183,7 +1201,7 @@ function startAnim(){
   cancelAnimationFrame(UI.raf);
   const loop=()=>{
     const pl=UI.pl;
-    if(UI.view==="play" && pl && pl.plan && (UI.clock||pl.phase==="rec")){ drawStage(); UI.raf=requestAnimationFrame(loop); } else UI.raf=0;
+    if((UI.view==="play"||UI.view==="ivp") && pl && pl.plan && (UI.clock||pl.phase==="rec")){ drawStage(); UI.raf=requestAnimationFrame(loop); } else UI.raf=0;
   };
   UI.raf=requestAnimationFrame(loop);
 }
@@ -1214,6 +1232,7 @@ function endTake(){
   setTimeout(()=>{ let r; try{ r=analyze(data,fs,pl.plan); }catch(e){ r={err:"Algo falló al analizar el audio. Prueba con una toma más corta."}; } pl.res=r; pl.phase="res"; render(); },40);
 }
 function analyze(data, fs, plan){
+  if(plan.iv) return analyzeIv(data,fs,plan);
   if(data.length>fs*45) data=data.subarray(0,Math.floor(fs*45));
   const tr=trackPitch(data,fs), vs=tr.frames.filter(f=>f.m!=null);
   if(vs.length*tr.dt<0.4) return {err:"Casi no te he oído. Acércate al micro, canta con algo más de volumen y en un sitio sin ruido."};
@@ -1317,12 +1336,127 @@ function secondary(){
   else if(pl.phase==="res"){ pl.phase="ready"; pl.res=null; UI.lastTrail=null; render(); }
 }
 
+/* ═════════ INTERVALOS: referencias, ejemplo y medición del salto ═════════ */
+const INT = [
+ {k:1, n:"2ª menor", a:["Tiburón (las dos primeras notas)","La Pantera Rosa","Isn't She Lovely (Stevie Wonder)"], d:["Für Elise","Joy to the World","Entre dos aguas (Paco de Lucía)"]},
+ {k:2, n:"2ª mayor", a:["Happy Birthday («Hap-py» → «birth»)","Noche de paz","Frère Jacques"], d:["Yesterday (Beatles)","Mary Had a Little Lamb","Mamma Mia (ABBA)"]},
+ {k:3, n:"3ª menor", a:["Greensleeves","Smoke on the Water","Seven Nation Army"], d:["Hey Jude","Frosty the Snowman","They Don't Care About Us (M. Jackson)"]},
+ {k:4, n:"3ª mayor", a:["When the Saints Go Marching In","Kumbaya","Ob-la-di Ob-la-da"], d:["Quinta de Beethoven («ta-ta-ta-TÁN»)","Summertime","Tears in Heaven"]},
+ {k:5, n:"4ª justa", a:["Marcha nupcial (Wagner)","Amazing Grace","El cóndor pasa"], d:["Under Pressure (Queen)","Oh, Come All Ye Faithful","Eine kleine Nachtmusik"]},
+ {k:6, n:"Tritono", a:["Los Simpson","Maria (West Side Story)","Cool (West Side Story)"], d:["Even Flow (Pearl Jam)","Black Sabbath","YYZ (Rush)"]},
+ {k:7, n:"5ª justa", a:["Star Wars (tema principal)","Estrellita, ¿dónde estás?","Can't Help Falling in Love"], d:["Los Picapiedra","Juego de Tronos","La lista de Schindler"]},
+ {k:8, n:"6ª menor", a:["In My Life (Beatles)","Nothing Compares 2 U","Go Down Moses"], d:["Love Story (tema)","Chega de Saudade (Jobim)","Call Me Maybe"]},
+ {k:9, n:"6ª mayor", a:["My Bonnie Lies Over the Ocean","My Way (Sinatra)","Jingle Bells («Dashing through the snow»)"], d:["Man in the Mirror (estribillo)","The Music of the Night","No Surprises (Radiohead)"]},
+ {k:10, n:"7ª menor", a:["No sé tú (Luis Miguel)","Somewhere (West Side Story)","The Winner Takes It All (ABBA)"], d:["Watermelon Man","Lady Jane (Rolling Stones)","An American in Paris"]},
+ {k:11, n:"7ª mayor", a:["Take On Me (estribillo)","Don't Know Why (Norah Jones)","Superman (tema)"], d:["I Love You (Cole Porter)","Pictures at an Exhibition (Mussorgsky)","Von (Zankyou no Terror)"]},
+ {k:12, n:"Octava", a:["Somewhere Over the Rainbow","Singin' in the Rain","The Christmas Song"], d:["Todos los días un poco (León Gieco)","Willow Weep for Me","The Lonely Goatherd (el yodel)"]}
+];
+const ivKey = (k,d) => (d>0?"u":"d")+k;
+const semis = k => k===1?"1 semitono":k+" semitonos";
+function viewIv(){
+  const rows=INT.map((it,i)=>{
+    const u=S.iv&&S.iv[ivKey(it.k,1)], d=S.iv&&S.iv[ivKey(it.k,-1)];
+    return `<button class="ivrow" data-a="ivo" data-i="${i}"><span><b>${it.n}</b><small>${semis(it.k)}</small></span><span class="c"><i class="${u&&u.ok>=3?"d":""}">↑${u&&u.ok>=3?"✓":""}</i><i class="${d&&d.ok>=3?"d":""}">↓${d&&d.ok>=3?"✓":""}</i></span></button>`;
+  }).join("");
+  return `
+  <div class="top"><button class="ico" data-a="home" aria-label="Volver">${IC.x}</button><span class="mark">INTERVALOS</span></div>
+  <section class="hero" style="padding-top:3vh">
+    <h1>Intervalos</h1>
+    <p class="lead">Elige uno: lo oyes, lo cantas y el micro mide tu salto. Cada uno tiene tres canciones que te lo recuerdan.</p>
+  </section>
+  <div class="ivlist">${rows}</div>
+  <div class="sp"></div>
+  <div style="padding-top:20px"><button class="go soft" data-a="ivrand">Uno al azar</button></div>`;
+}
+function ivPlan(){
+  const v=UI.iv, it=INT[v.i], {lo,hi}=rng(), n=it.k, d=v.dir; let root, lo2, hi2;
+  if(d>0){ lo2=lo; hi2=Math.max(lo,hi+1-n); root=lo+Math.max(0,Math.round((hi+1-n-lo)/2)); }
+  else { lo2=lo+n-1; hi2=Math.max(lo2,hi); root=lo2+Math.max(0,Math.round((hi-lo2)/2)); }
+  root=Math.max(lo2,Math.min(hi2,root+[0,2,-2,1,-1,3][v.round%6]));
+  UI.pl={ phase:"ready", round:0, rounds:1, res:null, list:[], i:0,
+    plan:{ id:"int", iv:{k:n,dir:d}, x:{fb:1,syl:"la"}, root, total:3.2, an:"scale", path:null,
+      targets:[{m:root,t0:0,d:1.2,syl:"1"},{m:root+d*n,t0:1.7,d:1.5,syl:"2"}] } };
+  UI.lastTrail=null;
+}
+function openIvp(i,dir){ stopAll(); Mic.cb=null; UI.iv={i,dir,round:0}; ivPlan(); UI.view="ivp"; render(); window.scrollTo(0,0); }
+function ivOut(pl){
+  const r=pl.res, it=INT[UI.iv.i], up=UI.iv.dir>0;
+  if(pl.phase==="anal") return `<p>Midiendo tu salto…</p>`;
+  if(pl.phase==="rec") return `<p>Canta la primera nota unos 1,5 s y salta a la segunda sin deslizar. «Listo» al terminar.</p>`;
+  if(pl.phase==="res"&&r){
+    if(r.err) return `<div class="big" style="font-size:28px">Sin resultado</div><p>${esc(r.err)}</p>`;
+    const e=r.errC, ae=Math.round(Math.abs(e));
+    const head=!r.dirOk?"Sentido contrario":(ae<=25?"Salto clavado":(ae<=50?"Casi":(ae<=300?"Se te escapa":"Otro intervalo")));
+    const small=(!r.dirOk||ae>300)?"":`<small>±${ae} ¢</small>`;
+    const song=(up?it.a:it.d)[0].replace(/\s*\(.*\)/,"");
+    let p;
+    if(!r.dirOk) p=`Has ido hacia ${up?"abajo":"arriba"} y tocaba ${up?"arriba":"abajo"}. Canta la primera nota y piensa en «${song}».`;
+    else if(ae>300) p=`Ese salto midió ${Math.abs(r.iv).toFixed(1).replace(".",",")} semitonos y buscamos ${it.k}. Escucha el ejemplo y fíjate en la distancia entre las dos notas.`;
+    else if(e<-25) p=`Te has quedado corto: el salto medía ${r.iv.toFixed(1).replace(".",",")} semitonos y debía ser ${it.k}. Abre más el salto, como en «${song}».`;
+    else if(e>25) p=`Te has pasado: el salto medía ${Math.abs(r.iv).toFixed(1).replace(".",",")} semitonos y debía ser ${it.k}. Menos recorrido; piensa en «${song}».`;
+    else p=`El salto midió ${Math.abs(r.iv).toFixed(1).replace(".",",")} semitonos de ${it.k}. Así suena este intervalo.`;
+    if(r.dirOk&&Math.abs(r.f)>40) p+=` Tu primera nota se fue ${r.f>0?"alta":"baja"} ${Math.round(Math.abs(r.f))} ¢, pero lo que importa aquí es el salto.`;
+    return `<div class="big">${head}${small}</div><p>${esc(p)}</p>`;
+  }
+  return pl.phase==="ready"?`<p>Te doy la primera nota; cántala y salta a la segunda. Piensa en «${esc((up?it.a:it.d)[0].replace(/\s*\(.*\)/,""))}».</p>`:"";
+}
+function viewIvp(){
+  const v=UI.iv, it=INT[v.i], pl=UI.pl, up=v.dir>0, songs=up?it.a:it.d;
+  let pri="", sec="";
+  if(pl.phase==="ready"){
+    if(UI.micBlocked){ pri=btn("ipri","Escuchar"); sec=`<label class="ghost" style="display:grid;place-items:center">Grabar con el móvil y analizar<input type="file" accept="audio/*" capture data-r="file" hidden></label>`; }
+    else { pri=btn("ipri","Ahora tú"); sec=`<button class="ghost" data-a="isec">Escuchar</button>`; }
+  }
+  else if(pl.phase==="demo") pri=btn("ipri","Escuchando…",true);
+  else if(pl.phase==="rec") pri=btn("ipri","Listo");
+  else if(pl.phase==="anal") pri=btn("ipri","Midiendo…",true);
+  else if(pl.phase==="res"){ pri=btn("ipri","Otra altura"); sec=`<button class="ghost" data-a="isec">Repetir</button>`; }
+  const ok=S.iv&&S.iv[ivKey(it.k,v.dir)]; const prog=ok?`${ok.ok} de ${ok.n} bien`:"";
+  return `
+  <div class="top"><button class="ico" data-a="ivback" aria-label="Volver">${IC.x}</button><span class="mark">INTERVALOS</span></div>
+  <div class="mid">
+    <div class="kick">${semis(it.k)}${prog?" · "+prog:""}</div>
+    <h2>${it.n}</h2>
+    <div class="dirsw"><button class="${up?"on":""}" data-a="ivdir" data-d="1">↑ Ascendente</button><button class="${up?"":"on"}" data-a="ivdir" data-d="-1">↓ Descendente</button></div>
+    <ul class="songs">${songs.map(s=>`<li>${esc(s)}</li>`).join("")}</ul>
+    <div class="stage"><canvas id="cv" class="cv" role="img" aria-label="Las dos notas del intervalo y tu voz"></canvas></div>
+    <div class="out">${ivOut(pl)}</div>
+  </div>
+  <div class="bot">${pri}${sec}</div>`;
+}
+function analyzeIv(data, fs, plan){
+  if(data.length>fs*30) data=data.subarray(0,Math.floor(fs*30));
+  const tr=trackPitch(data,fs), segs=segments(tr.frames,tr.dt);
+  if(segs.length<2) return {err:"Necesito oír dos notas claras: la primera ~1 s, y la segunda ~1 s, sin deslizar entre ellas. Acércate al micro y canta con algo más de volumen."};
+  const A=segs[0]; let B=null;
+  for(let i=1;i<segs.length;i++){ if(Math.abs(segs[i].m-A.m)>0.7 && (!B||(segs[i].t1-segs[i].t0)>(B.t1-B.t0))) B=segs[i]; }
+  if(!B) return {err:"Las dos notas me han sonado iguales. ¿Has saltado? El intervalo es la distancia entre la primera y la segunda."};
+  const {k,dir}=plan.iv, tgt=k*dir, iv=B.m-A.m, errC=(iv-tgt)*100;
+  const f=(((A.m-plan.root+6)%12)+12)%12-6;
+  const dirOk=Math.sign(iv)===Math.sign(tgt);
+  const key=ivKey(k,dir); S.iv=S.iv||{}; const o=S.iv[key]||(S.iv[key]={n:0,ok:0});
+  o.n++; if(dirOk&&Math.abs(errC)<=30) o.ok++; o.last=Date.now(); save();
+  return {iv, tgt, errC, f:f*100, dirOk};
+}
+function ivPrimary(){
+  const pl=UI.pl; if(!pl) return;
+  if(pl.phase==="ready"){ if(UI.micBlocked) playDemo(); else startTake(); }
+  else if(pl.phase==="rec") endTake();
+  else if(pl.phase==="res"){ UI.iv.round++; ivPlan(); render(); }
+}
+function ivSecondary(){
+  const pl=UI.pl; if(!pl) return;
+  if(pl.phase==="ready") playDemo();
+  else if(pl.phase==="res"){ pl.phase="ready"; pl.res=null; UI.lastTrail=null; render(); }
+}
+
 /* ═════════ RENDER ═════════ */
 function render(){
   const el=$("#app");
   const v=UI.view;
-  el.className="app "+v;
-  el.innerHTML = v==="home"?viewHome() : v==="play"?viewPlay() : v==="range"?viewRange() : viewDone();
+  el.className="app "+(v==="ivp"?"play ivp":v);
+  el.innerHTML = v==="home"?viewHome() : v==="play"?viewPlay() : v==="range"?viewRange() : v==="iv"?viewIv() : v==="ivp"?viewIvp() : viewDone();
+  if(v==="ivp"){ drawStage(); if(UI.clock||(UI.pl&&UI.pl.phase==="rec")) startAnim(); }
   if(v==="play"){
     const pl=UI.pl;
     if(pl.plan){ drawStage(); if(UI.clock||pl.phase==="rec") startAnim(); }
@@ -1335,6 +1469,13 @@ function openRange(after){
 /* ═════════ ACCIONES ═════════ */
 function act(a, el){
   switch(a){
+    case "ivs": UI.view="iv"; render(); window.scrollTo(0,0); break;
+    case "ivo": openIvp(+el.dataset.i,1); break;
+    case "ivrand": openIvp(Math.floor(Math.random()*INT.length),Math.random()<.5?1:-1); break;
+    case "ivdir": UI.iv.dir=+el.dataset.d; UI.iv.round=0; stopAll(); ivPlan(); render(); break;
+    case "ivback": stopAll(); Mic.close(); UI.pl=null; UI.view="iv"; render(); break;
+    case "ipri": ivPrimary(); break;
+    case "isec": ivSecondary(); break;
     case "go":
       if(S.lo==null||S.hi==null) openRange("go"); else beginSession();
       break;
