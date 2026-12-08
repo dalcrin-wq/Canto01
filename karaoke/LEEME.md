@@ -11,6 +11,14 @@
 
 Solo para uso personal. No compartas los `.voz` de canciones con copyright.
 
+## Atajo en Windows (sin escribir comandos)
+
+Con los tres archivos juntos en una carpeta (`preparar_cancion.py`, `1_Instalar_Karaoke.bat`
+y `2_Preparar_cancion.bat`):
+
+1. Doble clic en `1_Instalar_Karaoke.bat` (una sola vez; instala Python, ffmpeg y las librerías).
+2. Para cada canción, **arrastra el mp3 encima** de `2_Preparar_cancion.bat`.
+
 ## Instalación (una sola vez)
 
 ### Windows
