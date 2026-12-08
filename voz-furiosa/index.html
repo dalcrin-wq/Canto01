@@ -150,6 +150,25 @@ canvas.cv{width:100%;height:clamp(150px,27dvh,210px);display:block}
 .songs li:before{content:"♪";color:var(--acc);margin-right:10px}
 .ivp canvas.cv{height:clamp(120px,19dvh,170px)}
 .ivp .mid{padding-top:1vh}
+
+/* karaoke */
+.xtra{display:flex;justify-content:center;gap:2px;margin-top:4px}
+.xtra button{padding:0 16px;min-height:44px;color:var(--acc);font-weight:700;font-size:13.5px;letter-spacing:.12em;text-transform:uppercase}
+.karp .mid{flex:1;display:flex;flex-direction:column;min-height:0;padding-top:1vh}
+.karp .mark{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.08em}
+.karp canvas.cv{height:clamp(150px,30dvh,260px)}
+.kch{display:flex;gap:16px;align-items:baseline;margin-top:12px;min-height:34px;font-family:var(--disp);font-weight:800;font-size:21px;color:var(--dim)}
+.kch b{color:var(--acc);font-size:32px}
+.klyr{min-height:84px;margin-top:10px}
+.klyr .cur{font-size:21px;line-height:1.3;font-weight:600;color:var(--dim)}
+.klyr .cur b{font-weight:600;color:var(--txt)}
+.klyr .nxt{font-size:15.5px;color:var(--dim);margin-top:5px}
+.kprog{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px;font-variant-numeric:tabular-nums;margin-top:6px}
+.kprog input{flex:1;accent-color:var(--acc);min-height:32px}
+.khint{margin:6px 0 0;color:var(--dim);font-size:13px}
+.kbig{font-family:var(--disp);font-weight:900;font-size:76px;line-height:1;margin:4px 0 6px}
+.kbig small{font-size:26px;color:var(--mut);margin-left:4px;font-weight:700}
+.sheet code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;background:var(--card);padding:2px 6px;border-radius:6px;word-break:break-all}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <div id="app" class="app"></div>
@@ -590,9 +609,9 @@ function mondayStart(){
   const dow = (t.getDay()+6)%7;
   return ymd(new Date(t.getTime() + (dow>=5 ? (7-dow) : -dow)*DAY));
 }
-function fresh(){ return { v:2, start:mondayStart(), startSet:false, days:{}, voice:true, lo:null, hi:null, takes:[], ts:Date.now() }; }
+function fresh(){ return { v:2, start:mondayStart(), startSet:false, days:{}, voice:true, lo:null, hi:null, takes:[], kar:{}, ts:Date.now() }; }
 function clean(o){
-  o.days=o.days||{}; o.takes=o.takes||[]; o.iv=o.iv||{}; if(o.voice===undefined) o.voice=true;
+  o.days=o.days||{}; o.takes=o.takes||[]; o.iv=o.iv||{}; o.kar=o.kar||{}; if(o.voice===undefined) o.voice=true;
   if(!o.startSet && !Object.values(o.days).some(d=>d&&(d.done||d.rest))) o.start=mondayStart();
   return o;
 }
@@ -992,7 +1011,7 @@ function viewHome(){
   const before = idx<0;
   const kick = before ? "Tu año empieza el lunes" : `${wd} · semana ${day.w} de 52`;
   return `
-  <div class="top"><span class="mark">VOZ FURIOSA</span><button class="txt" data-a="ivs">Intervalos</button><button class="ico" data-a="menu" aria-label="Menú">${IC.dots}</button></div>
+  <div class="top"><span class="mark">VOZ FURIOSA</span><button class="ico" data-a="menu" aria-label="Menú">${IC.dots}</button></div>
   <section class="hero">
     <div class="kick">${esc(kick)}</div>
     <h1>${esc(day.title)}</h1>
@@ -1005,6 +1024,7 @@ function viewHome(){
     <button class="go ${done?"soft":""}" data-a="go">${done?"Repetir sesión":(before?"Practicar ya":"Empezar")} · ${mins} min</button>
     ${pf.hasShort ? `<button class="link" data-a="short">${UI.short?"Sesión completa":"Versión corta · "+pf.shortMin+" min"}</button>` : `<div style="height:14px"></div>`}
   </div>
+  <div class="xtra"><button data-a="ivs">Intervalos</button><button data-a="kars">Karaoke</button></div>
   <div class="week">${strip}</div>
   <div class="streak">${n>=1?esc(streakLine(n)):""}</div>`;
 }
@@ -1122,6 +1142,7 @@ function viewDone(){
 /* ═════════ HOJAS: MÁS INFO Y MENÚ ═════════ */
 function sheetHTML(){
   if(!UI.sheet) return "";
+  if(String(UI.sheet).indexOf("kar:")===0) return karSheet();
   if(UI.sheet==="menu"){
     const {lo,hi}=rng(), set=S.lo!=null;
     const r=(a,t,s,cls)=>`<button class="row ${cls||""}" data-a="${a}">${t}<span>${s||""}</span></button>`;
@@ -1450,12 +1471,332 @@ function ivSecondary(){
   else if(pl.phase==="res"){ pl.phase="ready"; pl.res=null; UI.lastTrail=null; render(); }
 }
 
+/* ═════════ KARAOKE: canta sobre tus canciones ═════════ */
+const KDB={
+  db:null,
+  open(){ return new Promise((res,rej)=>{ if(this.db) return res(this.db);
+    const r=indexedDB.open("voz-karaoke",1);
+    r.onupgradeneeded=()=>{ r.result.createObjectStore("songs",{keyPath:"id"}); };
+    r.onsuccess=()=>{ this.db=r.result; res(this.db); }; r.onerror=()=>rej(r.error); }); },
+  async tx(mode,fn){ const db=await this.open(); return new Promise((res,rej)=>{ const t=db.transaction("songs",mode), q=fn(t.objectStore("songs")); t.oncomplete=()=>res(q&&q.result); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }); },
+  all(){ return this.tx("readonly",s=>s.getAll()); },
+  get(id){ return this.tx("readonly",s=>s.get(id)); },
+  put(o){ return this.tx("readwrite",s=>s.put(o)); },
+  del(id){ return this.tx("readwrite",s=>s.delete(id)); }
+};
+const K={song:null,b:null,v:null,gb:null,gv:null,urlB:null,urlV:null,phr:[],playing:false,mic:false,rate:1,guide:false,loop:null,fb:{},ns:{},pass:0,L:.18,raf:0,yr:null,res:null,lk:"",ck:""};
+const kFmt=s=>{ s=Math.max(0,Math.round(s)); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };
+function b64Blob(b64,type){ const bin=atob(b64), n=bin.length, u=new Uint8Array(n); for(let i=0;i<n;i++) u[i]=bin.charCodeAt(i); return new Blob([u],{type}); }
+const karFold=(m,ref)=>m+12*Math.round((ref-m)/12);
+
+/* — biblioteca — */
+async function karLoad(){
+  UI.kar=UI.kar||{list:null};
+  try{ UI.kar.list=(await KDB.all()).sort((a,b)=>(b.added||0)-(a.added||0)); }
+  catch(e){ UI.kar.list=[]; }
+  if(UI.view==="kar") render();
+}
+function karIn(){ stopAll(); UI.kar=UI.kar||{list:null}; UI.view="kar"; render(); window.scrollTo(0,0); karLoad(); }
+function viewKar(){
+  const L=UI.kar&&UI.kar.list;
+  let rows;
+  if(!L) rows=`<p class="lead" style="margin-top:22px">Un momento…</p>`;
+  else if(!L.length) rows=`<p class="lead" style="margin-top:22px">Aún no hay canciones. Se preparan en el ordenador con un script y se traen aquí en un solo archivo .voz.</p>`;
+  else rows=`<div class="ivlist">`+L.map(s=>{ const b=S.kar&&S.kar[s.id]; return `<button class="ivrow" data-a="karo" data-id="${esc(s.id)}"><span><b>${esc(s.titulo)}</b><small>${kFmt(s.dur)}${s.tono?" · "+esc(s.tono):""}</small></span><span class="c"><i class="${b&&b.best>=80?"d":""}">${b?b.best+"%":""}</i></span></button>`; }).join("")+`</div>`;
+  return `
+  <div class="top"><button class="ico" data-a="home" aria-label="Volver">${IC.x}</button><span class="mark">KARAOKE</span></div>
+  <section class="hero" style="padding-top:3vh">
+    <h1>Karaoke</h1>
+    <p class="lead">Tus canciones sin la voz original. Cantas encima y el micro puntúa tu afinación.</p>
+  </section>
+  ${rows}
+  <div class="sp"></div>
+  <div style="padding-top:20px">
+    <label class="go" style="display:grid;place-items:center;cursor:pointer">Añadir canción<input type="file" data-r="kar" hidden></label>
+    <button class="link" data-a="karhow">Cómo preparar una canción</button>
+  </div>`;
+}
+async function karImport(file){
+  if(!file) return;
+  try{
+    toast("Leyendo la canción…");
+    const o=JSON.parse(await file.text());
+    if(!o||o.v!==1||!Array.isArray(o.notas)||!o.base) throw new Error("formato");
+    const rec={ id:"s"+Date.now().toString(36), titulo:String(o.titulo||file.name.replace(/\.[^.]+$/,"")), dur:+o.dur||0, bpm:+o.bpm||0, tono:o.tono||"",
+      notas:o.notas, acordes:o.acordes||[], letra:o.letra||[], base:b64Blob(o.base,"audio/mpeg"), voz:o.voz?b64Blob(o.voz,"audio/mpeg"):null, added:Date.now() };
+    await KDB.put(rec); await karLoad(); toast("«"+rec.titulo+"» añadida.");
+  }catch(e){ toast("Ese archivo no parece un .voz de Voz Furiosa."); }
+}
+
+/* — reproductor — */
+function karPhrases(N){
+  const P=[]; let a=null,b=null;
+  for(const n of N){
+    if(a==null){ a=n[0]; b=n[1]; continue; }
+    if(n[0]-b>=0.9||n[1]-a>12){ P.push({a:Math.max(0,a-0.4),b:b+0.4}); a=n[0]; b=n[1]; } else b=n[1];
+  }
+  if(a!=null) P.push({a:Math.max(0,a-0.4),b:b+0.4});
+  P.forEach((p,i)=>p.i=i); return P;
+}
+async function karOpen(id){
+  stopAll(); karClose();
+  let s=null; try{ s=await KDB.get(id); }catch(e){}
+  if(!s){ toast("No encuentro esa canción."); return; }
+  Object.assign(K,{song:s,phr:karPhrases(s.notas),rate:1,guide:false,loop:null,fb:{},ns:{},pass:0,playing:false,yr:null,res:null,lk:"",ck:"",L:S.kL||.18});
+  K.urlB=URL.createObjectURL(s.base); K.urlV=s.voz?URL.createObjectURL(s.voz):null;
+  const mk=u=>{ const a=new Audio(u); a.preload="auto"; a.preservesPitch=a.mozPreservesPitch=a.webkitPreservesPitch=true; return a; };
+  K.b=mk(K.urlB); K.v=K.urlV?mk(K.urlV):null;
+  const a=ac();
+  if(a){ try{
+    K.gb=a.createGain(); a.createMediaElementSource(K.b).connect(K.gb); K.gb.connect(masterG);
+    if(K.v){ K.gv=a.createGain(); K.gv.gain.value=0; a.createMediaElementSource(K.v).connect(K.gv); K.gv.connect(masterG); }
+  }catch(e){ K.gb=K.gv=null; } }
+  if(K.v&&!K.gv) K.v.muted=true;
+  K.b.addEventListener("ended",karEnded);
+  try{ await Mic.open(); K.mic=true; }catch(e){ K.mic=false; }
+  UI.view="karp"; render(); window.scrollTo(0,0);
+}
+function karClose(){
+  cancelAnimationFrame(K.raf); K.raf=0; Mic.cb=null; K.playing=false;
+  [K.b,K.v].forEach(a=>{ if(a){ try{ a.pause(); a.removeAttribute("src"); a.load(); }catch(e){} } });
+  [K.urlB,K.urlV].forEach(u=>{ if(u) URL.revokeObjectURL(u); });
+  K.b=K.v=K.gb=K.gv=K.urlB=K.urlV=null; K.song=null; Mic.close();
+}
+function karMic(m){ if(!K.playing||!K.b) return; const t=K.b.currentTime, k=Math.floor(t); (K.fb[k]||(K.fb[k]=[])).push({t,m,p:K.pass}); }
+async function karPlay(){
+  if(!K.b) return; ac();
+  const dur=K.b.duration||K.song.dur;
+  if(K.b.currentTime>=dur-0.3) K.b.currentTime=K.loop?K.loop.a:0;
+  K.pass++; K.ns={}; K.res=null;
+  K.b.playbackRate=K.rate; if(K.v){ K.v.playbackRate=K.rate; K.v.currentTime=K.b.currentTime; }
+  try{ const ps=[K.b.play()]; if(K.v) ps.push(K.v.play()); await Promise.all(ps); }
+  catch(e){ toast("No puedo reproducir el audio."); return; }
+  K.playing=true; Mic.cb=K.mic?karMic:null; render(); karLoop();
+}
+function karPause(){
+  if(!K.b) return; K.b.pause(); if(K.v) K.v.pause(); K.playing=false; Mic.cb=null;
+  cancelAnimationFrame(K.raf); K.raf=0; if(UI.view==="karp") render();
+}
+function karSeek(t){
+  const d=K.b.duration||K.song.dur; t=Math.max(0,Math.min(t,d-0.05));
+  K.b.currentTime=t; if(K.v) K.v.currentTime=t; K.pass++; K.ns={};
+}
+function karEnded(){
+  K.playing=false; Mic.cb=null; cancelAnimationFrame(K.raf); K.raf=0;
+  K.res=karEval();
+  if(K.res&&K.song){ S.kar=S.kar||{}; const o=(S.kar[K.song.id]=S.kar[K.song.id]||{best:0,n:0}); o.n++; o.last=K.res.score; o.best=Math.max(o.best,K.res.score); S.kL=K.res.L; K.L=K.res.L; save(); }
+  if(UI.view==="karp"){ render(); showSheet("kar:res"); }
+}
+function karLoop(){
+  cancelAnimationFrame(K.raf);
+  const f=()=>{ if(!K.playing||UI.view!=="karp"||!K.b){ K.raf=0; return; } karFrame(); K.raf=requestAnimationFrame(f); };
+  K.raf=requestAnimationFrame(f);
+}
+function karFrame(){
+  const T=K.b.currentTime;
+  if(K.loop&&T>=K.loop.b){ karSeek(K.loop.a); return; }
+  if(K.v&&K.playing&&Math.abs(K.v.currentTime-T)>0.12) K.v.currentTime=T;
+  karDraw(T); karText(T);
+  const kp=document.getElementById("kp"), kt=document.getElementById("kt"), d=K.b.duration||K.song.dur;
+  if(kp&&document.activeElement!==kp) kp.value=Math.round(T/d*1000);
+  if(kt) kt.textContent=kFmt(T);
+}
+function karAfter(){
+  if(UI.view!=="karp"||!K.b) return; const T=K.b.currentTime, d=K.b.duration||K.song.dur;
+  K.lk=K.ck=""; karDraw(T); karText(T);
+  const kp=document.getElementById("kp"), kt=document.getElementById("kt");
+  if(kp) kp.value=Math.round(T/d*1000); if(kt) kt.textContent=kFmt(T);
+  if(K.playing&&!K.raf) karLoop();
+}
+
+/* — puntuación — */
+function karFrames(a,b){
+  const out=[]; for(let k=Math.floor(a);k<=Math.floor(b);k++){ const bk=K.fb[k]; if(bk) for(const f of bk) if(f.t>=a&&f.t<=b) out.push(f); } return out;
+}
+function karNoteScore(i,L){
+  const n=K.song.notas[i]; let a=n[0]+L+0.10, b=n[1]+L-0.03; if(b-a<0.08){ a=n[0]+L; b=n[1]+L; }
+  const fr=karFrames(a,b); if(!fr.length) return null;
+  let mp=0; fr.forEach(f=>{ if(f.p>mp) mp=f.p; });
+  const cur=fr.filter(f=>f.p===mp), v=cur.filter(f=>f.m!=null);
+  if(v.length<Math.max(2,cur.length*0.4)) return {pts:0,d:null};
+  const ds=v.map(f=>(karFold(f.m,n[2])-n[2])*100).sort((x,y)=>x-y), d=ds[ds.length>>1], ad=Math.abs(d);
+  return {pts:ad<=30?1:ad<=50?.75:ad<=80?.5:ad<=120?.25:0, d};
+}
+function karEval(){
+  const N=K.song.notas; let best=null;
+  for(let L=0;L<=0.5001;L+=0.04){
+    let tot=0,wt=0,cnt=0;
+    for(let i=0;i<N.length;i++){ const r=karNoteScore(i,L); if(!r) continue; const w=Math.min(1.5,N[i][1]-N[i][0]); tot+=w*r.pts; wt+=w; cnt++; }
+    if(cnt>=4&&(!best||tot/wt>best.s+0.004)) best={L:+L.toFixed(2),s:tot/wt,cnt};
+  }
+  if(!best) return null;
+  const ph=K.phr.map(p=>{ let tot=0,wt=0,c=0;
+    N.forEach((n,i)=>{ if(n[0]>=p.a-0.01&&n[1]<=p.b+0.01){ const r=karNoteScore(i,best.L); if(!r) return; const w=Math.min(1.5,n[1]-n[0]); tot+=w*r.pts; wt+=w; c++; } });
+    return {i:p.i,a:p.a,b:p.b,s:wt?tot/wt:null,c}; }).filter(p=>p.s!=null&&p.c>=2);
+  return {score:Math.round(best.s*100), L:best.L, notes:best.cnt, ph};
+}
+
+/* — dibujo y texto — */
+function karDraw(T){
+  const cv=document.getElementById("kcv"); if(!cv||!K.song) return;
+  const dpr=window.devicePixelRatio||1, w=cv.clientWidth, h=cv.clientHeight; if(!w) return;
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
+  const c=cv.getContext("2d"); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,w,h);
+  const cs=getComputedStyle(document.documentElement), col=n=>cs.getPropertyValue(n).trim();
+  const PAST=2, FUT=7, R=4, TP=6, BT=6, X=t=>((t-(T-PAST))/(PAST+FUT))*(w-R);
+  const N=K.song.notas, vis=[];
+  for(let i=0;i<N.length;i++){ const n=N[i]; if(n[1]<T-PAST-.2) continue; if(n[0]>T+FUT+.2) break; vis.push(i); }
+  let lo=Infinity,hi=-Infinity; vis.forEach(i=>{ lo=Math.min(lo,N[i][2]); hi=Math.max(hi,N[i][2]); });
+  if(!isFinite(lo)){ lo=K.yr?K.yr.lo+2:55; hi=lo+8; }
+  lo-=2; hi+=2; if(hi-lo<10){ const mid=(hi+lo)/2; lo=mid-5; hi=mid+5; }
+  K.yr=K.yr?{lo:K.yr.lo+(lo-K.yr.lo)*.12,hi:K.yr.hi+(hi-K.yr.hi)*.12}:{lo,hi};
+  const YL=K.yr.lo, YH=K.yr.hi, Y=m=>h-BT-(m-YL)/(YH-YL)*(h-TP-BT), ph=(h-TP-BT)/(YH-YL), bh=Math.max(8,Math.min(22,ph*.8));
+  const mut=col("--mut"), ok=col("--ok"), mid=col("--mid"), bad=col("--bad"), txt=col("--txt");
+  let curI=-1;
+  vis.forEach(i=>{
+    const n=N[i], x0=X(n[0]), x1=X(n[1]), rw=Math.max(4,x1-x0), y0=Y(n[2])-bh/2, now=T>=n[0]&&T<=n[1];
+    if(now) curI=i;
+    let fill=mut, al=.5;
+    if(now){ fill=txt; al=.85; }
+    else if(n[1]<T-K.L-.15){ if(K.ns[i]===undefined) K.ns[i]=K.mic?(karNoteScore(i,K.L)||false):false; const r=K.ns[i]; if(r){ fill=r.pts>=.75?ok:(r.pts>=.25?mid:bad); al=.9; } else al=.28; }
+    const r=Math.min(5,bh/2,rw/2);
+    c.globalAlpha=al; c.fillStyle=fill; c.beginPath(); c.moveTo(x0+r,y0); c.arcTo(x0+rw,y0,x0+rw,y0+bh,r); c.arcTo(x0+rw,y0+bh,x0,y0+bh,r); c.arcTo(x0,y0+bh,x0,y0,r); c.arcTo(x0,y0,x0+rw,y0,r); c.closePath(); c.fill();
+  });
+  c.globalAlpha=.35; c.strokeStyle=txt; c.lineWidth=1.5; c.beginPath(); c.moveTo(X(T),TP); c.lineTo(X(T),h-BT); c.stroke();
+  if(K.mic){
+    const t0=T-PAST-.5; const mapN=t=>{ for(const i of vis){ const n=N[i]; if(t>=n[0]-.05&&t<=n[1]+.05) return n; } return null; };
+    for(let k=Math.floor(t0);k<=Math.floor(T+.3);k++){ const bk=K.fb[k]; if(!bk) continue;
+      for(const f of bk){ if(f.p!==K.pass||f.m==null) continue; const tt=f.t-K.L; if(tt<t0||tt>T+.3) continue;
+        const n=mapN(tt), ref=n?n[2]:(YL+YH)/2, m=karFold(f.m,ref); if(m<YL-1||m>YH+1) continue;
+        const e=n?Math.abs(m-n[2])*100:null;
+        c.globalAlpha=n?1:.45; c.fillStyle=n?(e<=30?ok:(e<=60?mid:bad)):txt;
+        c.beginPath(); c.arc(X(tt),Y(m),3,0,6.283); c.fill(); } }
+  }
+  c.globalAlpha=1;
+}
+function karText(T){
+  const LY=K.song.letra||[], el=document.getElementById("kly");
+  if(el&&LY.length){
+    let li=-1; for(let i=0;i<LY.length;i++){ if(LY[i].a-0.6<=T) li=i; else break; }
+    if(li>=0&&T>LY[li].b+1.5) li=-1;
+    const ni=LY.findIndex(l=>l.a-0.6>T);
+    let sung=0; if(li>=0){ const ws=LY[li].w; if(ws&&ws.length) ws.forEach(w=>{ if(w[0]<=T) sung++; }); else if(T>=LY[li].a) sung=-1; }
+    const key=li+"|"+sung+"|"+ni;
+    if(key!==K.lk){ K.lk=key; let cur="";
+      if(li>=0){ const l=LY[li]; cur=(l.w&&l.w.length)?l.w.map((w,j)=>j<sung?`<b>${esc(w[2])}</b>`:esc(w[2])).join(" "):(sung===-1?`<b>${esc(l.t)}</b>`:esc(l.t)); }
+      el.innerHTML=`<div class="cur">${cur||"&nbsp;"}</div><div class="nxt">${ni>=0?esc(LY[ni].t):"&nbsp;"}</div>`; }
+  }
+  const ch=document.getElementById("kch"), AC_=K.song.acordes||[];
+  if(ch&&AC_.length){
+    let ci=-1; for(let i=0;i<AC_.length;i++){ if(AC_[i][0]<=T) ci=i; else break; }
+    const key=String(ci);
+    if(key!==K.ck){ K.ck=key; const out=[]; if(ci>=0) out.push(`<b>${esc(AC_[ci][2])}</b>`); for(let j=ci+1;j<=ci+3&&j<AC_.length;j++) out.push(`<span>${esc(AC_[j][2])}</span>`); ch.innerHTML=out.join(""); }
+  }
+}
+function viewKarp(){
+  const s=K.song, hasL=(s.letra||[]).length>0, atStart=!K.b||K.b.currentTime<0.5||K.b.ended;
+  const label=K.playing?"Pausa":(atStart?"Cantar":"Seguir");
+  return `
+  <div class="top"><button class="ico" data-a="karback" aria-label="Volver">${IC.x}</button><span class="mark">${esc(s.titulo.toUpperCase())}</span><button class="ico" data-a="karmenu" aria-label="Más">${IC.dots}</button></div>
+  <div class="mid">
+    <div class="stage"><canvas id="kcv" class="cv" role="img" aria-label="Notas de la melodía y tu voz"></canvas></div>
+    <div class="kch" id="kch"></div>
+    <div class="klyr" id="kly">${hasL?"":`<div class="nxt">Sin letra: sigue las barras.</div>`}</div>
+    <div class="kprog"><span id="kt">0:00</span><input id="kp" type="range" min="0" max="1000" value="0" aria-label="Posición"><span>${kFmt(s.dur)}</span></div>
+    <p class="khint">${K.mic?"Con auriculares, el micro solo te oye a ti.":"Sin micro: solo escuchas la canción."}</p>
+  </div>
+  <div class="bot">
+    <button class="go" data-a="karpl">${label}</button>
+    <div class="dirsw">
+      <button class="${K.guide?"on":""}" data-a="karguide" ${K.v?"":"disabled"}>Voz guía</button>
+      <button class="${K.rate<1?"on":""}" data-a="karrate">Lento${K.rate<1?" "+Math.round(K.rate*100)+"%":""}</button>
+      <button class="${K.loop?"on":""}" data-a="karloop">Repetir frase</button>
+    </div>
+  </div>`;
+}
+function karPhraseLabel(p){
+  const LY=K.song.letra||[], l=LY.find(l=>l.a>=p.a-0.3&&l.a<=p.b);
+  return l?l.t:"Frase en "+kFmt(p.a);
+}
+function karSheet(){
+  const k=UI.sheet, s=K.song, row=(a,t,sub,cls,extra)=>`<button class="row ${cls||""}" data-a="${a}" ${extra||""}>${t}<span>${sub||""}</span></button>`;
+  const close=`<button class="ghost" data-a="close" style="margin-top:14px">Cerrar</button>`;
+  if(k==="kar:how") return `<div class="in"><h3>Preparar una canción</h3>
+    <h4>En el ordenador, una vez por canción</h4>
+    <ol><li>Instala lo necesario una sola vez (está explicado en el archivo LEEME de la carpeta karaoke).</li>
+    <li>Abre una ventana de comandos en la carpeta del mp3 y escribe:<br><code>python preparar_cancion.py micancion.mp3 --idioma es</code></li>
+    <li>Tarda unos minutos. Sale <b>micancion.voz</b>.</li>
+    <li>Pásalo al móvil (Drive, cable, AirDrop) y pulsa «Añadir canción».</li></ol>
+    <h4>Qué hace</h4><p>Separa la voz de la música, saca la melodía original para puntuarte, estima los acordes y transcribe la letra.</p>${close}</div>`;
+  if(!s) return "";
+  if(k==="kar:menu"){
+    const sc=S.kar&&S.kar[s.id];
+    return `<div class="in"><h3>${esc(s.titulo)}</h3>
+      ${row("karres","Resultado hasta ahora",K.mic?"":"Sin micro")}
+      ${(s.letra||[]).length?row("karedit","Editar letra","Whisper se equivoca a veces"):""}
+      ${row("kardel",UI.confirm==="kardel"?"¿Seguro? Pulsa otra vez":"Borrar canción","","danger")}
+      <h4>Cómo se puntúa</h4><p>Se mide la altura de cada nota de la melodía original, en cualquier octava. No se mide el ritmo ni la letra. El micro tiene retardo: se ajusta solo.${sc?` Tu mejor marca: ${sc.best}% (${sc.n} ${sc.n===1?"intento":"intentos"}).`:""} Los acordes son orientativos.</p>${close}</div>`;
+  }
+  if(k==="kar:edit") return `<div class="in"><h3>Editar letra</h3><p>Una línea por línea. Mantén el mismo número de líneas (${(s.letra||[]).length}).</p>
+    <textarea id="kedt" rows="10" spellcheck="false" style="width:100%;margin-top:10px;padding:12px;border-radius:14px;background:var(--card);color:var(--txt);border:1px solid var(--line);font:inherit;font-size:15.5px;line-height:1.45">${esc(s.letra.map(l=>l.t).join("\n"))}</textarea>
+    <button class="go" data-a="karsave" style="margin-top:14px">Guardar</button>${close}</div>`;
+  if(k==="kar:res"){
+    const r=K.res;
+    if(!r) return `<div class="in"><h3>Aún sin medir</h3><p>${K.mic?"Canta un rato y vuelve a mirar.":"Sin micro no puedo medir tu afinación."}</p>${close}</div>`;
+    const msg=r.score>=85?"Afinación sólida.":r.score>=65?"Bastante bien. Quedan frases por pulir.":r.score>=40?"A medias. Se nota dónde fallas, y eso se arregla repitiendo.":"Todavía lejos. Prueba lento y con la voz guía.";
+    const worst=r.ph.slice().sort((a,b)=>a.s-b.s).filter(p=>p.s<0.8).slice(0,3);
+    return `<div class="in"><h3>Tu afinación</h3>
+      <div class="kbig">${r.score}<small>%</small></div><p>${msg} <span style="color:var(--mut)">${r.notes} notas medidas.</span></p>
+      ${worst.length?`<h4>Para repasar</h4>${worst.map(p=>row("karrep",esc(karPhraseLabel(p)),Math.round(p.s*100)+"% · Repasar","",`data-i="${p.i}"`)).join("")}`:""}
+      <button class="go" data-a="karagain" style="margin-top:18px">Cantar otra vez</button>${close}</div>`;
+  }
+  return "";
+}
+async function karSaveLyrics(){
+  const s=K.song, ta=document.getElementById("kedt"); if(!s||!ta) return;
+  const lines=ta.value.split("\n").map(x=>x.trim()).filter(x=>x.length);
+  if(lines.length!==s.letra.length){ toast("Debe tener "+s.letra.length+" líneas; tiene "+lines.length+"."); return; }
+  s.letra.forEach((l,i)=>{ if(l.t!==lines[i]){ const toks=lines[i].split(/\s+/); if(l.w&&l.w.length===toks.length) l.w.forEach((w,j)=>{ w[2]=toks[j]; }); else delete l.w; l.t=lines[i]; } });
+  try{ await KDB.put(s); toast("Letra guardada."); }catch(e){ toast("No pude guardar la letra."); }
+  K.lk=""; showSheet(null); karAfter();
+}
+function karAct(a,el){
+  switch(a){
+    case "kars": karIn(); break;
+    case "karo": karOpen(el.dataset.id); break;
+    case "karhow": showSheet("kar:how"); break;
+    case "karback": karClose(); UI.view="kar"; render(); karLoad(); break;
+    case "karpl": if(K.playing) karPause(); else karPlay(); break;
+    case "karguide": K.guide=!K.guide; if(K.gv) K.gv.gain.value=K.guide?.9:0; else if(K.v) K.v.muted=!K.guide; render(); break;
+    case "karrate": K.rate=K.rate===1?.85:(K.rate>.8?.7:1); K.b.playbackRate=K.rate; if(K.v) K.v.playbackRate=K.rate; render(); break;
+    case "karloop":
+      if(K.loop){ K.loop=null; render(); break; }
+      { const T=K.b.currentTime, p=K.phr.find(p=>T<=p.b)||K.phr[K.phr.length-1]; if(!p) break; K.loop={a:p.a,b:p.b}; toast("Repitiendo esta frase."); render(); }
+      break;
+    case "karmenu": UI.confirm=null; showSheet("kar:menu"); break;
+    case "karres": K.res=karEval(); showSheet("kar:res"); break;
+    case "karedit": showSheet("kar:edit"); break;
+    case "karsave": karSaveLyrics(); break;
+    case "kardel":
+      if(UI.confirm!=="kardel"){ UI.confirm="kardel"; showSheet("kar:menu"); break; }
+      { const id=K.song.id; KDB.del(id).then(()=>{ if(S.kar) delete S.kar[id]; save(); }); UI.confirm=null; showSheet(null); karClose(); UI.view="kar"; if(UI.kar&&UI.kar.list) UI.kar.list=UI.kar.list.filter(x=>x.id!==id); render(); toast("Canción borrada."); }
+      break;
+    case "karrep":
+      { const p=K.phr[+el.dataset.i]; if(!p) break; K.loop={a:p.a,b:p.b}; if(K.rate===1){ K.rate=.85; } showSheet(null); karSeek(p.a); karPlay(); }
+      break;
+    case "karagain": K.loop=null; showSheet(null); karSeek(0); karPlay(); break;
+  }
+}
+document.addEventListener("input",e=>{ if(e.target&&e.target.id==="kp"&&K.b){ const d=K.b.duration||K.song.dur; karSeek(e.target.value/1000*d); karAfter(); } });
+document.addEventListener("change",e=>{ if(e.target&&e.target.dataset&&e.target.dataset.r==="kar"){ const f=e.target.files&&e.target.files[0]; e.target.value=""; karImport(f); } });
+
 /* ═════════ RENDER ═════════ */
 function render(){
   const el=$("#app");
   const v=UI.view;
-  el.className="app "+(v==="ivp"?"play ivp":v);
-  el.innerHTML = v==="home"?viewHome() : v==="play"?viewPlay() : v==="range"?viewRange() : v==="iv"?viewIv() : v==="ivp"?viewIvp() : viewDone();
+  el.className="app "+(v==="ivp"?"play ivp":(v==="karp"?"play karp":v));
+  el.innerHTML = v==="home"?viewHome() : v==="play"?viewPlay() : v==="range"?viewRange() : v==="iv"?viewIv() : v==="ivp"?viewIvp() : v==="kar"?viewKar() : v==="karp"?viewKarp() : viewDone();
+  if(v==="karp") karAfter();
   if(v==="ivp"){ drawStage(); if(UI.clock||(UI.pl&&UI.pl.phase==="rec")) startAnim(); }
   if(v==="play"){
     const pl=UI.pl;
@@ -1468,6 +1809,7 @@ function openRange(after){
 
 /* ═════════ ACCIONES ═════════ */
 function act(a, el){
+  if(a.indexOf("kar")===0) return karAct(a,el);
   switch(a){
     case "ivs": UI.view="iv"; render(); window.scrollTo(0,0); break;
     case "ivo": openIvp(+el.dataset.i,1); break;
@@ -1520,7 +1862,7 @@ document.addEventListener("click",e=>{
 document.addEventListener("change",e=>{
   if(e.target.dataset&&e.target.dataset.r==="file"){ const f=e.target.files&&e.target.files[0]; e.target.value=""; fromFile(f); }
 });
-document.addEventListener("visibilitychange",()=>{ if(document.hidden&&UI.view==="play"){ hush(); } });
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&UI.view==="play"){ hush(); } if(document.hidden&&UI.view==="karp"&&K.playing) karPause(); });
 
 /* ═════════ ARRANQUE ═════════ */
 S = load() || fresh();
